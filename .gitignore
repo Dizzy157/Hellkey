@@ -1,0 +1,9 @@
+node_modules/
+dist/
+__pycache__/
+.venv/
+backend/downloads/
+# your own songs stay private, only the example is published
+frontend/public/samples/*
+!frontend/public/samples/test-c-major.mid
+.claude/

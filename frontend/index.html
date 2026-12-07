@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#14171d" />
+    <link rel="icon" type="image/png" href="/icons/favicon-64.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <title>Hellkey</title>
+  </head>
+  <body data-view="home" data-free="false">
+    <header class="topbar">
+      <div class="zone zone-left">
+        <div class="brand home-only"><i data-icon="piano"></i><span>Hellkey</span></div>
+        <button id="go-home" class="icon-btn player-only video-also" data-i18n-label="library"><i data-icon="library"></i></button>
+        <span id="song-title" class="song-title player-only video-also"></span>
+      </div>
+
+      <div class="zone zone-center player-only song-only">
+        <button id="restart" class="icon-btn" data-i18n-label="restart"><i data-icon="restart"></i></button>
+        <button id="play" class="icon-btn play-btn"></button>
+        <div class="segmented" data-setting="mode">
+          <button data-value="wait" data-i18n-label="wait"><i data-icon="wait"></i><span data-i18n="wait"></span></button>
+          <button data-value="timing" data-i18n-label="timing"><i data-icon="timing"></i><span data-i18n="timing"></span></button>
+          <button data-value="listen" data-i18n-label="listen"><i data-icon="listen"></i><span data-i18n="listen"></span></button>
+        </div>
+      </div>
+
+      <div class="zone zone-right">
+        <div class="segmented player-only song-only" data-setting="hands">
+          <button data-value="left" data-i18n-label="leftHand"><i data-icon="handLeft"></i></button>
+          <button data-value="both" data-i18n-label="bothHands"><i data-icon="handsBoth"></i></button>
+          <button data-value="right" data-i18n-label="rightHand"><i data-icon="handRight"></i></button>
+        </div>
+        <button id="accompaniment" class="icon-btn player-only song-only" data-setting="accompaniment" data-i18n-label="accompaniment">
+          <i data-icon="speaker"></i>
+        </button>
+        <label class="tempo player-only song-only" data-i18n-label="tempo">
+          <i data-icon="gauge"></i>
+          <input type="range" min="25" max="150" step="5" data-setting="tempo" />
+          <output data-unit="%"></output>
+        </label>
+        <span class="divider player-only song-only"></span>
+        <button id="free-play" class="icon-btn" data-i18n-label="freePlay"><i data-icon="piano"></i></button>
+        <button id="video-import" class="icon-btn" data-i18n-label="videoImport"><i data-icon="film"></i></button>
+        <button id="import" class="icon-btn" data-i18n-label="addMidi"><i data-icon="upload"></i></button>
+        <button id="fullscreen" class="icon-btn player-only" data-i18n-label="fullscreen"><i data-icon="expand"></i></button>
+        <button id="open-settings" class="icon-btn" data-i18n-label="settings" data-tip-pos="end"><i data-icon="settings"></i></button>
+        <input id="file" type="file" accept=".mid,.midi" multiple hidden />
+      </div>
+    </header>
+
+    <div class="timeline-bar player-only song-only">
+      <span id="time-now" class="time">0:00</span>
+      <canvas id="timeline" data-i18n-title="timelineHint"></canvas>
+      <span id="time-total" class="time">0:00</span>
+      <div class="loop-tools">
+        <button id="loop-a" class="icon-btn sm" data-i18n-label="loopStart"><i data-icon="loopStart"></i></button>
+        <button id="loop-b" class="icon-btn sm" data-i18n-label="loopEnd"><i data-icon="loopEnd"></i></button>
+        <button id="loop-clear" class="icon-btn sm" data-i18n-label="loopClear"><i data-icon="loopOff"></i></button>
+        <button id="practice-hard" class="icon-btn sm" data-i18n-label="practiceHard" data-tip-pos="end"><i data-icon="target"></i></button>
+      </div>
+    </div>
+
+    <div class="home home-only">
+      <aside class="sidebar">
+        <nav id="nav-main" class="nav"></nav>
+        <div class="sidebar-head">
+          <span data-i18n="groups"></span>
+          <button id="add-group" class="icon-btn xs" data-i18n-label="newGroup" data-tip-pos="end"><i data-icon="plus"></i></button>
+        </div>
+        <nav id="nav-groups" class="nav"></nav>
+      </aside>
+
+      <section class="library">
+        <div class="library-head">
+          <div class="library-title">
+            <h1 id="collection-title"></h1>
+            <p id="collection-meta"></p>
+          </div>
+          <div class="library-tools">
+            <label class="search">
+              <i data-icon="search"></i>
+              <input id="search" type="search" data-i18n-placeholder="search" />
+            </label>
+            <select id="sort">
+              <option value="recent" data-i18n="sortRecent"></option>
+              <option value="added" data-i18n="sortAdded"></option>
+              <option value="name" data-i18n="sortName"></option>
+              <option value="duration" data-i18n="sortDuration"></option>
+            </select>
+          </div>
+        </div>
+
+        <div id="song-grid" class="grid"></div>
+
+        <div id="empty-library" class="empty" hidden>
+          <div class="empty-icon"><i data-icon="music"></i></div>
+          <h2 data-i18n="emptyTitle"></h2>
+          <p data-i18n="emptyLibrary"></p>
+          <div class="empty-actions">
+            <button id="empty-import" class="btn primary"><i data-icon="upload"></i><span data-i18n="addMidi"></span></button>
+            <button id="empty-sample" class="btn"><i data-icon="music"></i><span data-i18n="addSample"></span></button>
+            <button id="empty-free" class="btn"><i data-icon="piano"></i><span data-i18n="freePlay"></span></button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="video-view video-only">
+      <div id="vi-stage" class="video-stage">
+        <div id="vi-empty" class="empty video-placeholder">
+          <div class="empty-icon"><i data-icon="film"></i></div>
+          <h2 data-i18n="videoImport"></h2>
+          <p data-i18n="viIntro"></p>
+        </div>
+        <div id="vi-media" class="media" hidden>
+          <img id="vi-frame" alt="" />
+          <video id="vi-video" muted playsinline hidden></video>
+          <canvas id="vi-overlay"></canvas>
+        </div>
+      </div>
+
+      <aside class="video-panel">
+        <section class="vp-step" data-step="source">
+          <h3><span class="num">1</span><span data-i18n="viSource"></span></h3>
+          <div class="url-row">
+            <label class="search url-field"><i data-icon="link"></i><input id="vi-url" type="url" data-i18n-placeholder="viUrlPlaceholder" /></label>
+            <button id="vi-load" class="btn primary" data-i18n="viLoad"></button>
+          </div>
+          <button id="vi-file-btn" class="btn wide"><i data-icon="upload"></i><span data-i18n="viChooseFile"></span></button>
+          <input id="vi-file" type="file" accept="video/*" hidden />
+          <div id="vi-progress" class="progress" hidden><div></div></div>
+          <p id="vi-status" class="vp-status"></p>
+        </section>
+
+        <section class="vp-step" data-step="calibrate">
+          <h3><span class="num">2</span><span data-i18n="viCalibrate"></span></h3>
+          <div id="vi-marker" class="segmented labeled wide">
+            <button data-value="left"><span data-i18n="viMarkLeft"></span></button>
+            <button data-value="right"><span data-i18n="viMarkRight"></span></button>
+            <button data-value="y"><span data-i18n="viMarkY"></span></button>
+          </div>
+          <button id="vi-auto-y" class="btn wide auto-y"><i data-icon="target"></i><span data-i18n="viAutoY"></span></button>
+          <p id="vi-hint" class="vp-hint"></p>
+          <label class="row">
+            <span data-i18n="viFrame"></span>
+            <span class="range-value">
+              <button id="vi-play" class="icon-btn sm" type="button" data-i18n-label="play" hidden><i data-icon="play"></i></button>
+              <input id="vi-time" type="range" min="0" max="1" step="0.04" /><output id="vi-time-out"></output>
+            </span>
+          </label>
+          <div class="row">
+            <label class="vp-key"><span data-i18n="viFirstKey"></span><select id="vi-first"></select></label>
+            <label class="vp-key"><span data-i18n="viLastKey"></span><select id="vi-last"></select></label>
+          </div>
+        </section>
+
+        <section class="vp-step" data-step="detect">
+          <h3><span class="num">3</span><span data-i18n="viDetect"></span></h3>
+          <div class="row">
+            <span data-i18n="viColorSpace"></span>
+            <div id="vi-space" class="segmented labeled">
+              <button data-value="lab"><span>Lab</span></button>
+              <button data-value="hsv"><span>HSV</span></button>
+            </div>
+          </div>
+          <label class="row">
+            <span data-i18n="viThreshold"></span>
+            <span class="range-value"><input id="vi-threshold" type="range" min="5" max="80" step="1" value="30" /><output></output></span>
+          </label>
+          <label class="row">
+            <span data-i18n="viMinFrames"></span>
+            <span class="range-value"><input id="vi-min-frames" type="range" min="1" max="6" step="1" value="2" /><output></output></span>
+          </label>
+          <label class="row">
+            <span data-i18n="viGapFrames"></span>
+            <span class="range-value"><input id="vi-gap-frames" type="range" min="0" max="6" step="1" value="2" /><output></output></span>
+          </label>
+          <label class="row">
+            <span data-i18n="viDynamics"></span>
+            <input id="vi-dynamics" type="checkbox" class="switch" checked />
+          </label>
+          <button id="vi-analyze" class="btn primary wide"><i data-icon="target"></i><span data-i18n="viAnalyze"></span></button>
+        </section>
+
+        <section class="vp-step" data-step="result">
+          <h3><span class="num">4</span><span data-i18n="viResult"></span></h3>
+          <div id="vi-summary" class="vp-summary"></div>
+          <label class="row">
+            <span data-i18n="viDebug"></span>
+            <input id="vi-debug" type="checkbox" class="switch" />
+          </label>
+          <p class="vp-hint" data-i18n="viDebugLegend"></p>
+          <button id="vi-import" class="btn primary wide"><i data-icon="download"></i><span data-i18n="viImport"></span></button>
+          <p class="vp-note" data-i18n="viLimits"></p>
+        </section>
+      </aside>
+    </section>
+
+    <main class="player-only">
+      <canvas id="stage"></canvas>
+      <div id="results" class="results" hidden>
+        <div class="results-card">
+          <button id="results-close" class="icon-btn sm results-close" data-i18n-label="close" data-tip-pos="end"><i data-icon="close"></i></button>
+          <div class="ring">
+            <svg viewBox="0 0 120 120">
+              <circle class="ring-bg" cx="60" cy="60" r="52" />
+              <circle id="ring-value" class="ring-value" cx="60" cy="60" r="52" />
+            </svg>
+            <div class="ring-label"><strong id="results-accuracy"></strong><span data-i18n="accuracy"></span></div>
+          </div>
+          <h2 id="results-title"></h2>
+          <p id="results-sub" class="results-sub"></p>
+          <div class="results-stats">
+            <div><strong id="res-hits"></strong><span data-i18n="hits"></span></div>
+            <div><strong id="res-errors"></strong><span id="res-errors-label"></span></div>
+            <div><strong id="res-time"></strong><span data-i18n="time"></span></div>
+          </div>
+          <p id="results-delta" class="results-delta"></p>
+          <div id="results-history" class="history"></div>
+          <div class="results-actions">
+            <button id="results-again" class="btn primary"><i data-icon="restart"></i><span data-i18n="again"></span></button>
+            <button id="results-hard" class="btn"><i data-icon="target"></i><span data-i18n="practiceHard"></span></button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="statusbar">
+      <span id="status"></span>
+      <span class="spacer"></span>
+      <span id="midi-status" class="midi-status"><span class="dot"></span><span id="midi-text"></span></span>
+    </footer>
+
+    <dialog id="settings" class="dialog">
+      <form method="dialog">
+        <div class="dialog-head">
+          <h2><i data-icon="settings"></i><span data-i18n="settings"></span></h2>
+          <button class="icon-btn" data-i18n-label="close" data-tip-pos="end"><i data-icon="close"></i></button>
+        </div>
+
+        <div class="dialog-body">
+          <section>
+            <h3 data-i18n="general"></h3>
+            <label class="row">
+              <span data-i18n="language"></span>
+              <select data-setting="lang">
+                <option value="de">Deutsch</option>
+                <option value="en">English</option>
+              </select>
+            </label>
+            <div class="row">
+              <span data-i18n="accent"></span>
+              <span class="accent-controls">
+                <span id="swatches" class="swatches"></span>
+                <input id="accent-picker" type="color" />
+                <input id="accent-hex" class="hex" maxlength="7" spellcheck="false" />
+              </span>
+            </div>
+            <label class="row">
+              <span data-i18n="inputSound"></span>
+              <input type="checkbox" class="switch" data-setting="inputSound" />
+            </label>
+          </section>
+
+          <section>
+            <h3 data-i18n="hands"></h3>
+            <label class="row">
+              <span data-i18n="handAssign"></span>
+              <select data-setting="handAssign">
+                <option value="auto" data-i18n="assignAuto"></option>
+                <option value="position" data-i18n="assignPosition"></option>
+                <option value="split" data-i18n="assignSplit"></option>
+              </select>
+            </label>
+            <label class="row">
+              <span data-i18n="splitPoint"></span>
+              <select data-setting="splitPoint"></select>
+            </label>
+            <label class="row">
+              <span data-i18n="leftColor"></span>
+              <input type="color" data-setting="leftColor" />
+            </label>
+          </section>
+
+          <section>
+            <h3 data-i18n="display"></h3>
+            <label class="row">
+              <span data-i18n="naming"></span>
+              <select data-setting="naming">
+                <option value="de">C D E … H (Cis)</option>
+                <option value="en">C D E … B (C#)</option>
+                <option value="solfege">Do Re Mi</option>
+              </select>
+            </label>
+            <label class="row">
+              <span data-i18n="noteLabels"></span>
+              <select data-setting="noteLabels">
+                <option value="off" data-i18n="off"></option>
+                <option value="name" data-i18n="labelName"></option>
+                <option value="nameOctave" data-i18n="labelNameOctave"></option>
+              </select>
+            </label>
+            <label class="row">
+              <span data-i18n="keyLabels"></span>
+              <select data-setting="keyLabels">
+                <option value="off" data-i18n="off"></option>
+                <option value="c" data-i18n="labelC"></option>
+                <option value="white" data-i18n="labelWhite"></option>
+                <option value="all" data-i18n="labelAll"></option>
+              </select>
+            </label>
+            <label class="row">
+              <span data-i18n="keyboardRange"></span>
+              <select data-setting="keyboardRange">
+                <option value="auto" data-i18n="rangeAuto"></option>
+                <option value="full" data-i18n="rangeFull"></option>
+                <option value="song" data-i18n="rangeSong"></option>
+              </select>
+            </label>
+            <label class="row">
+              <span data-i18n="visibleSeconds"></span>
+              <span class="range-value">
+                <input type="range" min="1.5" max="6" step="0.5" data-setting="visibleSeconds" />
+                <output data-unit="s"></output>
+              </span>
+            </label>
+          </section>
+
+          <section>
+            <h3 data-i18n="pedalAndDynamics"></h3>
+            <label class="row">
+              <span data-i18n="showPedal"></span>
+              <input type="checkbox" class="switch" data-setting="showPedal" />
+            </label>
+            <label class="row">
+              <span data-i18n="showDynamics"></span>
+              <input type="checkbox" class="switch" data-setting="showDynamics" />
+            </label>
+          </section>
+
+          <section>
+            <h3 data-i18n="progress"></h3>
+            <label class="row">
+              <span data-i18n="showHeat"></span>
+              <input type="checkbox" class="switch" data-setting="showHeat" />
+            </label>
+          </section>
+
+          <section>
+            <h3 data-i18n="effects"></h3>
+            <label class="row">
+              <span data-i18n="glow"></span>
+              <input type="checkbox" class="switch" data-setting="glow" />
+            </label>
+            <label class="row">
+              <span data-i18n="beams"></span>
+              <input type="checkbox" class="switch" data-setting="beams" />
+            </label>
+            <label class="row">
+              <span data-i18n="particles"></span>
+              <input type="checkbox" class="switch" data-setting="particles" />
+            </label>
+          </section>
+
+          <section>
+            <h3 data-i18n="shortcuts"></h3>
+            <div class="shortcuts">
+              <kbd data-i18n="keySpace"></kbd><span data-i18n="scPlay"></span>
+              <kbd>← →</kbd><span data-i18n="scSeek"></span>
+              <kbd>Shift</kbd><span data-i18n="scLoop"></span>
+              <kbd data-i18n="keyPiano"></kbd><span data-i18n="scKeys"></span>
+              <kbd data-i18n="keyOctave"></kbd><span data-i18n="scOctave"></span>
+            </div>
+          </section>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
