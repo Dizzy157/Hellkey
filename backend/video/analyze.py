@@ -7,6 +7,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from .bars import check_with_bars, runs
 from .keyboard import KeyPoint, key_points
 
 BAND = 2  # rows above and below the sample line that are averaged
@@ -179,6 +180,33 @@ def most_common(colors: np.ndarray) -> np.ndarray:
     return np.linalg.norm(colors - centre, axis=1) < 8
 
 
+def key_thresholds(distance: np.ndarray, threshold: float) -> np.ndarray:
+    """`threshold`, lowered for keys whose light is weaker but clearly separate from idle.
+
+    A key that is bright anyway (picture behind a see-through keyboard) changes less when lit.
+    Only a wide range that is practically never seen counts as separate; glow fills it gradually.
+    """
+    limits = np.full(distance.shape[1], float(threshold))
+    strong = distance > threshold
+    top = int(threshold)
+    for k in range(distance.shape[1]):
+        counts = np.histogram(distance[:, k], bins=np.arange(0, top + 1))[0]
+        seen = np.flatnonzero(counts > 2)
+        for low, high in zip(seen, seen[1:]):
+            if high - low > 10:
+                limit = (low + 1 + high) / 2
+                weak = (distance[:, k] > limit) & ~strong[:, k]
+                # weak only and nearly always when the same neighbour is lit: a reflection, not a note
+                reflection = any(
+                    strong[weak, n].mean() > 0.9 and weak[strong[:, n]].mean() > 0.5
+                    for n in (k - 1, k + 1) if 0 <= n < distance.shape[1]
+                )
+                if not reflection:
+                    limits[k] = limit
+                break
+    return limits
+
+
 def black_on_black(lab: np.ndarray, rest: np.ndarray, black: np.ndarray, active: np.ndarray) -> np.ndarray:
     """Black keys lit in black: pure black instead of the usual very dark grey.
 
@@ -228,12 +256,6 @@ def rest_colors(values: np.ndarray, lab: np.ndarray, black: np.ndarray) -> np.nd
     return np.array(rest)  # (keys, 3)
 
 
-def runs(active: np.ndarray) -> list[tuple[int, int]]:
-    """Lit intervals [start, end) of one key."""
-    edges = np.diff(np.concatenate([[0], active.astype(np.int8), [0]]))
-    return list(zip(np.flatnonzero(edges == 1).tolist(), np.flatnonzero(edges == -1).tolist()))
-
-
 def clean(intervals: list[tuple[int, int]], min_frames: int, gap_frames: int) -> list[tuple[int, int]]:
     merged: list[list[int]] = []
     for start, end in intervals:
@@ -266,24 +288,54 @@ def analyze(path: Path, calibration: Calibration, detection: Detection, progress
     # (dimmed keyboards are grey, so there is no fixed brightness for "white")
     dark = np.median(rest_lightness[black])
     on_keys = dark < 45 and np.median(rest_lightness[~black]) - dark > 25
-    active = distance > detection.threshold  # (frames, keys)
+    active = distance > key_thresholds(distance, detection.threshold)  # (frames, keys)
     # no real piece lights 40 % of all keys at once: that is a title card, fade or outro
     hidden = active.mean(axis=1) > 0.4
     active[hidden] = False
     active |= black_on_black(lab, rest_lab, black, active) & ~hidden[:, None]
 
-    notes, raw = [], {}
-    for k, point in enumerate(points):
-        intervals = runs(active[:, k])
-        raw[point.pitch] = intervals
-        for start, end in clean(intervals, detection.min_frames, detection.gap_frames):
-            notes.append({
-                'pitch': point.pitch,
-                'start': start / fps,
-                'end': end / fps,
-                'lab': lab[start:end, k].mean(axis=0),  # for the hand clustering, removed before JSON
-                'color': to_hex(colors[start:end, k].mean(axis=0)),
-            })
+    raw = {p.pitch: runs(active[:, k]) for k, p in enumerate(points)}
+    cleaned = {pitch: clean(intervals, detection.min_frames, detection.gap_frames) for pitch, intervals in raw.items()}
+    # a very short light is flicker, unless it starts together with its octave: then it is a staccato octave
+    # whose other half happened to last a frame longer
+    short = {}
+    for pitch, intervals in raw.items():
+        octave = [start for p in (pitch - 12, pitch + 12) for start, _ in cleaned.get(p, [])]
+        kept = {start for start, _ in cleaned[pitch]}
+        short[pitch] = [
+            (start, end) for start, end in intervals
+            if end - start < detection.min_frames and start not in kept and any(abs(start - o) <= 2 for o in octave)
+            and not any(a <= start < b for a, b in cleaned[pitch])
+        ]
+
+    def note(k: int, start: float, end: float, source: slice) -> dict:
+        return {
+            'pitch': points[k].pitch,
+            'start': start / fps,
+            'end': end / fps,
+            'lab': lab[source, k].mean(axis=0),  # for the hand clustering, removed before JSON
+            'color': to_hex(colors[source, k].mean(axis=0)),
+        }
+
+    index = {p.pitch: k for k, p in enumerate(points)}
+    notes = [note(index[p], a, b, slice(a, b)) for p, found in cleaned.items() for a, b in found]
+
+    whites = sum(not p.black for p in points)
+    white_width = (calibration.right - calibration.left) / whites
+    lefts = np.cumsum([0] + [not p.black for p in points[:-1]])
+    centres = np.array([calibration.left + (n + (0 if p.black else 0.5)) * white_width for p, n in zip(points, lefts)])
+    grey = cv2.cvtColor(median_image(path), cv2.COLOR_BGR2GRAY)
+    bars = check_with_bars(path, grey, calibration.y, points, centres, white_width, raw, notes, fps, detection.min_frames)
+    if bars is None:
+        notes += [note(index[p], a, b, slice(a, b)) for p, found in short.items() for a, b in found]
+    else:
+        notes += [note(index[p], a, b, slice(a, b)) for p, a, b in bars['confirmed']]
+        # colour of an unlit note: like the other notes with that hue on the same kind of key
+        for pitch, start, end, hue in bars['missing']:
+            likeness = lambda n: float(n['lab'][1:] @ bars['hues'][hue]) / (np.hypot(*n['lab'][1:]) + 1e-6)
+            same_kind = [n for n in notes if black[index[n['pitch']]] == black[index[pitch]]] or notes
+            model = max(same_kind, key=likeness)
+            notes.append({'pitch': pitch, 'start': start / fps, 'end': end / fps, 'lab': model['lab'], 'color': model['color']})
     notes.sort(key=lambda n: (n['start'], n['pitch']))
     return {
         **info,
@@ -292,4 +344,5 @@ def analyze(path: Path, calibration: Calibration, detection: Detection, progress
         'raw': raw,
         'notes': notes,
         'onKeys': bool(on_keys),
+        'bars': None if bars is None else {'confirmed': len(bars['confirmed']), 'added': len(bars['missing'])},
     }
