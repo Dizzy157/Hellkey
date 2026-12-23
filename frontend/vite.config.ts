@@ -1,15 +1,51 @@
-import { defineConfig } from 'vite'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { createConnection } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import { defineConfig, type Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+
+const BACKEND_PORT = 8010
+const backendDir = fileURLToPath(new URL('../backend', import.meta.url))
+
+const portInUse = (port: number) =>
+  new Promise<boolean>(resolve => {
+    const socket = createConnection({ port, host: '127.0.0.1' })
+    socket.once('connect', () => {
+      socket.end()
+      resolve(true)
+    })
+    socket.once('error', () => resolve(false))
+  })
+
+// `npm run dev` also starts the Python backend for video -> MIDI, unless it already runs
+function backend(): Plugin {
+  let child: ChildProcess | null = null
+  return {
+    name: 'hellkey-backend',
+    apply: 'serve',
+    async configureServer() {
+      const uvicorn = `${backendDir}/.venv/bin/uvicorn`
+      if (!existsSync(uvicorn) || (await portInUse(BACKEND_PORT))) return
+      child = spawn(uvicorn, ['main:app', '--port', String(BACKEND_PORT), '--log-level', 'warning'], {
+        cwd: backendDir,
+        stdio: 'inherit',
+      })
+      process.once('exit', () => child?.kill())
+    },
+  }
+}
 
 export default defineConfig({
   // GitHub Pages serves the app under /<repo>/; the deploy workflow sets BASE_PATH
   base: process.env.BASE_PATH ?? '/',
   server: {
     port: 5173,
-    // backend for video -> MIDI
-    proxy: { '/api': 'http://localhost:8010' },
+    strictPort: true,
+    proxy: { '/api': `http://localhost:${BACKEND_PORT}` },
   },
   plugins: [
+    backend(),
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
@@ -27,17 +63,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // app shell and the example song are cached at install, so the app starts offline
-        globPatterns: ['**/*.{js,css,html,png}', 'samples/test-c-major.mid'],
+        // app shell, piano samples and the example song are cached at install, so the app works offline
+        globPatterns: ['**/*.{js,css,html,png,mp3}', 'samples/test-c-major.mid'],
         navigateFallbackDenylist: [/^\/api\//],
-        runtimeCaching: [
-          {
-            // piano samples are loaded on the first start and kept for offline use
-            urlPattern: /^https:\/\/tonejs\.github\.io\/audio\/salamander\//,
-            handler: 'CacheFirst',
-            options: { cacheName: 'piano-samples', expiration: { maxEntries: 60 }, cacheableResponse: { statuses: [0, 200] } },
-          },
-        ],
       },
     }),
   ],

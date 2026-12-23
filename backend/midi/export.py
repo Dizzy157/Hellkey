@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import pretty_midi
 
+SHADES = 0.9  # clusters matching white/black keys this well are shades of one colour, not hands
 SAME_COLOR = 12  # Lab distance below which both clusters are treated as one colour
 VELOCITY = 80  # used when there is no audio track
 
@@ -24,6 +25,12 @@ def assign_hands(notes: list[dict]) -> dict | None:
     _, labels, centers = cv2.kmeans(features, 2, None, criteria, 5, cv2.KMEANS_PP_CENTERS)
     labels = labels.ravel()
     if np.linalg.norm(centers[0] - centers[1]) < SAME_COLOR or len(set(labels.tolist())) < 2:
+        return None
+
+    # videos with a single colour still draw black keys darker: that split says nothing about the hands
+    black = np.array([n['pitch'] % 12 in (1, 3, 6, 8, 10) for n in notes])
+    agreement = np.mean(labels == black)
+    if black.any() and not black.all() and max(agreement, 1 - agreement) > SHADES:
         return None
 
     pitches = [np.mean([n['pitch'] for n, label in zip(notes, labels) if label == c]) for c in (0, 1)]

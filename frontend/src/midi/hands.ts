@@ -1,15 +1,22 @@
+import { Midi } from '@tonejs/midi'
 import type { Hand, Note, Song } from './song'
 
 export type HandAssign = 'auto' | 'position' | 'split'
 
 const LEFT_NAME = /left|links|\blh\b|bass/i
 const RIGHT_NAME = /right|rechts|\brh\b|treble|melod/i
+// tracks written by the hand editor; their split is final
+const EDITED: Record<Hand, string> = { L: 'Left (edited)', R: 'Right (edited)' }
 const CHORD_TOLERANCE = 0.03
 const COMFORT_SPAN = 12 // an octave is easy
 const MAX_SPAN = 16 // a tenth is the limit
 const MAX_NOTES = 5
 
 export function assignHands(song: Song, assign: HandAssign, split: number) {
+  if (song.tracks.includes(EDITED.L) || song.tracks.includes(EDITED.R)) {
+    for (const n of song.notes) n.hand = song.tracks[n.track] === EDITED.L ? 'L' : 'R'
+    return
+  }
   if (assign === 'split') {
     for (const n of song.notes) n.hand = n.pitch < split ? 'L' : 'R'
     return
@@ -122,3 +129,26 @@ function handCost(pitches: number[], held: number[], center: number) {
 }
 
 const average = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length
+
+// the same MIDI with one track per hand; `data` must be what `song` was parsed from
+export function writeHands(data: ArrayBuffer, song: Song): ArrayBuffer {
+  const source = new Midi(data)
+  const hands = new Map(song.notes.map(n => [`${n.track}:${n.index}`, n.hand]))
+  const result = new Midi()
+  result.header.fromJSON(source.header.toJSON())
+  const tracks = { R: result.addTrack(), L: result.addTrack() }
+  for (const hand of ['R', 'L'] as const) {
+    tracks[hand].name = EDITED[hand]
+    tracks[hand].channel = hand === 'R' ? 0 : 1
+  }
+  source.tracks.forEach((track, t) => {
+    if (track.instrument.percussion) return
+    track.notes.forEach((n, i) => {
+      const hand = hands.get(`${t}:${i}`)
+      // ticks instead of seconds, so the timing stays exact
+      if (hand) tracks[hand].addNote({ midi: n.midi, ticks: n.ticks, durationTicks: n.durationTicks, velocity: n.velocity })
+    })
+    for (const cc of track.controlChanges[64] ?? []) tracks.R.addCC({ number: 64, ticks: cc.ticks, value: cc.value })
+  })
+  return result.toArray().slice().buffer as ArrayBuffer
+}

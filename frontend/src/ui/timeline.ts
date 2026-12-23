@@ -53,6 +53,11 @@ export class Timeline {
     })
   }
 
+  // redraw the mini map (hands were edited)
+  invalidate() {
+    this.mapKey = ''
+  }
+
   private timeAt(x: number) {
     return Math.min(Math.max(x / this.width, 0), 1) * this.duration
   }

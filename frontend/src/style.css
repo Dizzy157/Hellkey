@@ -35,6 +35,8 @@ body[data-view="player"] .home-only,
 body[data-view="video"] .home-only,
 body[data-view="video"] .player-only:not(.video-also),
 body:not([data-view="video"]) .video-only,
+body[data-edit="true"] .no-edit,
+body[data-edit="false"] .edit-bar,
 body[data-free="true"] .song-only {
   display: none !important;
 }
@@ -327,6 +329,11 @@ input[type="color"]::-moz-color-swatch { border: 0; border-radius: 50%; }
 }
 #timeline { flex: 1; min-width: 0; height: 38px; border-radius: 8px; cursor: pointer; touch-action: none; }
 .time { min-width: 38px; font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
+.edit-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 6px 14px; background: var(--accent-soft); border-bottom: 1px solid var(--accent); }
+.edit-hint { flex: 1; min-width: 180px; font-size: 13px; color: var(--text-2); }
+.edit-bar .btn { height: 34px; }
+body[data-edit="true"] #edit-hands { color: var(--accent); background: var(--accent-soft); }
+body[data-edit="true"] #stage { cursor: crosshair; }
 .loop-tools { display: flex; gap: 2px; }
 
 /* --- player --- */
@@ -783,9 +790,37 @@ kbd {
 
 /* --- small screens --- */
 
-@media (max-width: 1180px) {
-  .topbar { display: flex; flex-wrap: wrap; }
+/* centred play button needs room on both sides; below that the zones simply sit next to each other */
+@media (max-width: 1720px) {
+  .topbar { display: flex; }
+  .zone-left { flex: 1 1 120px; }
+  .zone-center, .zone-right { flex: none; }
+}
+
+/* tablets: importing and free play are one tap away in the library */
+@media (max-width: 1280px) {
+  body[data-view="player"][data-free="false"] :is(#free-play, #video-import, #import) { display: none; }
+}
+
+@media (max-width: 960px) {
+  .topbar { flex-wrap: wrap; gap: 6px 10px; }
   .zone-right { margin-left: auto; }
+  body[data-view="player"][data-free="false"] .zone-right { flex-wrap: wrap; justify-content: center; }
+}
+
+/* phones in landscape: keep the height for the notes */
+@media (max-height: 480px) {
+  .topbar { flex-wrap: nowrap; gap: 6px; min-height: 0; padding: 4px 8px; }
+  .play-btn { width: 40px; height: 40px; }
+  body[data-view="player"][data-free="false"] .song-title, .segmented button.active span, .divider, .statusbar, .edit-hint { display: none; }
+  .segmented.labeled button.active span { display: inline; }
+  .segmented button.active { padding: 0 8px; }
+  .zone-left { flex: 0 1 auto; }
+  .zone-center { gap: 4px; }
+  .tempo { padding: 0 2px; }
+  .tempo input { width: 56px; }
+  .timeline-bar, .edit-bar { padding: 3px 8px; flex-wrap: nowrap; }
+  #timeline { height: 26px; }
 }
 
 @media (max-width: 760px) {
@@ -797,4 +832,9 @@ kbd {
   .sidebar-head span { display: none; }
   .library { padding: 18px 16px 40px; }
   .tempo input { width: 64px; }
+  body[data-view="player"] .zone { flex: 1 1 100%; justify-content: center; }
+  body[data-view="player"] .zone-left { justify-content: flex-start; }
+}
+@media (max-width: 760px) and (max-height: 480px) {
+  body[data-view="player"] .zone { flex: none; }
 }

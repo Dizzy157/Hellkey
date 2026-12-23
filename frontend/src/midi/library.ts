@@ -13,6 +13,7 @@ export interface LibraryEntry {
   group?: string
   favorite?: boolean
   runs?: Run[]
+  original?: ArrayBuffer // MIDI before the hands were edited
 }
 
 export interface Group {
@@ -55,10 +56,15 @@ export const listGroups = () => run<Group[]>('groups', 'readonly', store => stor
 export const saveGroup = (group: Group) => run('groups', 'readwrite', store => store.put(group))
 export const deleteGroup = (id: string) => run('groups', 'readwrite', store => store.delete(id))
 
+const sameBytes = (a: ArrayBuffer, b: ArrayBuffer) => {
+  const [x, y] = [new Uint8Array(a), new Uint8Array(b)]
+  return x.length === y.length && x.every((value, i) => value === y[i])
+}
+
 export async function addSong(fileName: string, data: ArrayBuffer, group?: string): Promise<LibraryEntry> {
   const name = fileName.replace(/\.midi?$/i, '')
   const song = parseMidi(data, name) // throws on invalid files
-  const existing = (await listSongs()).find(s => s.name === name && s.data.byteLength === data.byteLength)
+  const existing = (await listSongs()).find(s => s.name === name && sameBytes(s.data, data))
   if (existing) return existing
   const entry: LibraryEntry = {
     id: crypto.randomUUID(),

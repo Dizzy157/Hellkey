@@ -1,0 +1,3 @@
+Salamander Grand Piano (Yamaha C5) by Alexander Holm
+Licence: Creative Commons Attribution 3.0, https://creativecommons.org/licenses/by/3.0/
+MP3 subset taken unmodified from https://github.com/Tonejs/audio (salamander)

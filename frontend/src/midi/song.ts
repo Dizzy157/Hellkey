@@ -12,6 +12,7 @@ export interface Note {
   end: number
   velocity: number
   track: number
+  index: number // position within the MIDI track
   channel: number
   hand: Hand
   state?: 'hit' | 'miss'
@@ -37,7 +38,7 @@ export function parseMidi(data: ArrayBuffer, name: string): Song {
   const notes: Note[] = []
   midi.tracks.forEach((track, index) => {
     if (track.instrument.percussion) return
-    for (const n of track.notes) {
+    for (const [position, n] of track.notes.entries()) {
       if (n.midi < LOWEST || n.midi > HIGHEST) continue
       notes.push({
         pitch: n.midi,
@@ -45,6 +46,7 @@ export function parseMidi(data: ArrayBuffer, name: string): Song {
         end: n.time + Math.max(n.duration, 0.05),
         velocity: n.velocity,
         track: index,
+        index: position,
         channel: track.channel,
         hand: n.midi < 60 ? 'L' : 'R', // refined by assignHands
       })

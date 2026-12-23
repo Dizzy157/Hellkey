@@ -18,12 +18,17 @@ Without MIDI: A row = white keys, W E T Z U O P = black keys (German layout), Y/
 
 ## Backend (video → MIDI)
 
+One-time setup:
+
 ```bash
 cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn main:app --reload --port 8010
 ```
 
-The Vite dev server proxies `/api` to port 8010. Videos, cached samples and results go to `backend/downloads/`.
-Only the video stream is downloaded (no audio), so ffmpeg is not required.
+`npm run dev` starts the backend on port 8010 automatically (unless it already runs) and proxies `/api` to it. Videos, cached samples and results go to `backend/downloads/`.
+Video and audio are downloaded as separate streams, so ffmpeg is not required.
+
+## Credits
+
+Piano samples: Salamander Grand Piano by Alexander Holm, CC BY 3.0 (see `frontend/public/piano/CREDITS.txt`).

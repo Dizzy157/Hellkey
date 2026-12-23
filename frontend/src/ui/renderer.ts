@@ -9,6 +9,13 @@ import { BUCKET } from '../game/progress'
 
 export type KeyMark = 'ok' | 'bad' | 'held' | 'hint' | 'left' | 'right'
 
+export interface Box {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
 export interface Frame {
   song: Song | null
   time: number
@@ -18,6 +25,7 @@ export interface Frame {
   trail: TrailNote[] | null // free play
   countdown: number | null // seconds of lead-in left
   heat: Float32Array | null
+  selection: Box | null // drag rectangle of the hand editor
   pedal: boolean // pedal indicator lit
   range: [number, number] // visible keys
 }
@@ -65,6 +73,26 @@ export class Renderer {
 
   pitchAt(x: number, y: number) {
     return keyAt(this.keys, x, y, this.keyboardTop, this.keyboardHeight)
+  }
+
+  // notes whose bar touches the box; a click is a tiny box and yields only the topmost bar
+  notesIn(box: Box, song: Song, time: number, visibleSeconds: number, single: boolean): Note[] {
+    const top = this.keyboardTop
+    const pps = top / visibleSeconds
+    const [x0, x1] = [Math.min(box.x0, box.x1), Math.max(box.x0, box.x1)]
+    const [y0, y1] = [Math.min(box.y0, box.y1), Math.max(box.y0, box.y1)]
+    const found = song.notes.filter(n => {
+      const k = this.keys[n.pitch - LOWEST]
+      const yTop = top - (n.end - time) * pps
+      const yBottom = top - (n.start - time) * pps
+      return k.x < x1 && k.x + k.w > x0 && yTop < y1 && Math.max(yBottom, yTop + 4) > y0 && yTop < top && yBottom > 0
+    })
+    if (!single || found.length < 2) return found
+    const distance = (n: Note) => {
+      const k = this.keys[n.pitch - LOWEST]
+      return Math.abs(k.x + k.w / 2 - (x0 + x1) / 2)
+    }
+    return [found.reduce((a, b) => (distance(b) < distance(a) ? b : a))]
   }
 
   private resize() {
@@ -115,6 +143,15 @@ export class Renderer {
     if (frame.song && o.showPedal) this.drawPedalLane(frame.song.pedal, frame.time, o, top)
     if (frame.song) this.drawNotes(frame, top)
     if (frame.trail) this.drawTrail(frame.trail, o, top)
+    if (frame.selection) {
+      const { x0, y0, x1, y1 } = frame.selection
+      ctx.shadowBlur = 0
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)'
+      ctx.strokeStyle = '#fff'
+      ctx.lineWidth = 1.5
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0)
+    }
     ctx.restore()
 
     ctx.shadowColor = o.accent

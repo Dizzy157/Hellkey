@@ -8,7 +8,7 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Hellkey</title>
   </head>
-  <body data-view="home" data-free="false">
+  <body data-view="home" data-free="false" data-edit="false">
     <header class="topbar">
       <div class="zone zone-left">
         <div class="brand home-only"><i data-icon="piano"></i><span>Hellkey</span></div>
@@ -19,7 +19,7 @@
       <div class="zone zone-center player-only song-only">
         <button id="restart" class="icon-btn" data-i18n-label="restart"><i data-icon="restart"></i></button>
         <button id="play" class="icon-btn play-btn"></button>
-        <div class="segmented" data-setting="mode">
+        <div class="segmented no-edit" data-setting="mode">
           <button data-value="wait" data-i18n-label="wait"><i data-icon="wait"></i><span data-i18n="wait"></span></button>
           <button data-value="timing" data-i18n-label="timing"><i data-icon="timing"></i><span data-i18n="timing"></span></button>
           <button data-value="listen" data-i18n-label="listen"><i data-icon="listen"></i><span data-i18n="listen"></span></button>
@@ -27,12 +27,12 @@
       </div>
 
       <div class="zone zone-right">
-        <div class="segmented player-only song-only" data-setting="hands">
+        <div class="segmented player-only song-only no-edit" data-setting="hands">
           <button data-value="left" data-i18n-label="leftHand"><i data-icon="handLeft"></i></button>
           <button data-value="both" data-i18n-label="bothHands"><i data-icon="handsBoth"></i></button>
           <button data-value="right" data-i18n-label="rightHand"><i data-icon="handRight"></i></button>
         </div>
-        <button id="accompaniment" class="icon-btn player-only song-only" data-setting="accompaniment" data-i18n-label="accompaniment">
+        <button id="accompaniment" class="icon-btn player-only song-only no-edit" data-setting="accompaniment" data-i18n-label="accompaniment">
           <i data-icon="speaker"></i>
         </button>
         <label class="tempo player-only song-only" data-i18n-label="tempo">
@@ -40,6 +40,7 @@
           <input type="range" min="25" max="150" step="5" data-setting="tempo" />
           <output data-unit="%"></output>
         </label>
+        <button id="edit-hands" class="icon-btn player-only song-only" data-i18n-label="editHands"><i data-icon="pencil"></i></button>
         <span class="divider player-only song-only"></span>
         <button id="free-play" class="icon-btn" data-i18n-label="freePlay"><i data-icon="piano"></i></button>
         <button id="video-import" class="icon-btn" data-i18n-label="videoImport"><i data-icon="film"></i></button>
@@ -60,6 +61,18 @@
         <button id="loop-clear" class="icon-btn sm" data-i18n-label="loopClear"><i data-icon="loopOff"></i></button>
         <button id="practice-hard" class="icon-btn sm" data-i18n-label="practiceHard" data-tip-pos="end"><i data-icon="target"></i></button>
       </div>
+    </div>
+
+    <div class="edit-bar player-only song-only">
+      <div id="edit-tool" class="segmented labeled">
+        <button data-value="swap"><span data-i18n="editSwap"></span></button>
+        <button data-value="L"><i data-icon="handLeft"></i><span data-i18n="editToLeft"></span></button>
+        <button data-value="R"><i data-icon="handRight"></i><span data-i18n="editToRight"></span></button>
+      </div>
+      <span class="edit-hint" data-i18n="editHint"></span>
+      <button id="edit-undo" class="icon-btn sm" data-i18n-label="editUndo"><i data-icon="undo"></i></button>
+      <button id="edit-reset" class="icon-btn sm" data-i18n-label="editReset"><i data-icon="trash"></i></button>
+      <button id="edit-done" class="btn primary"><i data-icon="check"></i><span data-i18n="editDone"></span></button>
     </div>
 
     <div class="home home-only">

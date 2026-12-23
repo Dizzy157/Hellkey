@@ -7,7 +7,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
-from .keyboard import key_points
+from .keyboard import KeyPoint, key_points
 
 BAND = 2  # rows above and below the sample line that are averaged
 
@@ -56,14 +56,82 @@ def read_frame(path: Path, seconds: float) -> bytes:
     return cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
 
 
-def sample_colors(path: Path, calibration: Calibration, progress: Callable[[float], None]) -> np.ndarray:
+def median_image(path: Path, count: int = 15) -> np.ndarray:
+    """Typical picture of the video: moving notes and most lit keys disappear."""
+    cap = cv2.VideoCapture(str(path))
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    frames = []
+    for position in np.linspace(0.1, 0.85, count):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * position))
+        ok, frame = cap.read()
+        if ok:
+            frames.append(frame)
+    cap.release()
+    if not frames:
+        raise ValueError('video has no readable frames')
+    return np.median(frames, axis=0).astype(np.uint8)
+
+
+def sample_points(path: Path, calibration: Calibration) -> list[tuple[KeyPoint, float]]:
+    """Where each key is sampled: (point, y).
+
+    Glow and sparks are strongest at the top of the keys and spill onto the neighbours. If the plain
+    front of the white keys is visible, white keys are sampled there and black keys near their lower
+    end. Otherwise (thin strips, printed note names) everything is sampled on the calibrated line.
+    """
+    points = key_points(calibration.left, calibration.right, calibration.first, calibration.last)
+    on_line = [(p, calibration.y) for p in points]
+    whites = [p for p in points if not p.black]
+    blacks = [p for p in points if p.black]
+    if not blacks:
+        return on_line
+    white_width = (calibration.right - calibration.left) / len(whites)
+    grey = cv2.cvtColor(median_image(path), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    height, width = grey.shape
+    y = int(np.clip(round(calibration.y), 0, height - 1))
+
+    def level(xs: list[float]) -> np.ndarray:
+        return np.median(grey[:, np.clip(np.round(xs).astype(int), 0, width - 1)], axis=1)
+
+    white = level([p.x for p in whites])
+    centres = [calibration.left + (i + 0.5) * white_width for i in range(len(whites))]
+    # beside the gap between two white keys: dark on a black key, white below it
+    beside = np.minimum(level([p.x - white_width * 0.15 for p in blacks]), level([p.x + white_width * 0.15 for p in blacks]))
+    middle = level(centres)
+    contrast = white[y] - beside[y]
+    if contrast < 40:
+        return on_line
+    bottom = y
+    while bottom < height and beside[bottom] < white[y] - contrast * 0.4:
+        bottom += 1
+    # front rows: key centres and the area under the black keys are equally bright
+    plain = (np.abs(middle - beside) < 15) & (middle > white[y] - contrast * 0.4)
+    start = bottom + 3
+    while start < min(height, bottom + white_width) and not plain[start]:
+        start += 1
+    end = start
+    while end < height and plain[end]:
+        end += 1
+    if end - start < white_width * 0.6:
+        return on_line
+
+    front = start + (end - start) * 0.65
+    lower = max(calibration.y, min(y + (bottom - y) * 0.75, bottom - white_width * 0.8))
+    by_pitch = {p.pitch: x for p, x in zip(whites, centres)}
+    return [
+        (p, lower) if p.black else (KeyPoint(p.pitch, by_pitch[p.pitch], white_width * 0.15, False), front)
+        for p in points
+    ]
+
+
+def sample_colors(path: Path, points: list[tuple[KeyPoint, float]], progress: Callable[[float], None]) -> np.ndarray:
     """Mean BGR colour (0..1) per frame and key, shape (frames, keys, 3).
 
-    Reading the video is the slow part, so the result is cached per calibration;
+    Reading the video is the slow part, so the result is cached per set of sample points;
     changing threshold or filters afterwards only reprocesses this array.
     """
-    key = hashlib.sha1(json.dumps(asdict(calibration), sort_keys=True).encode()).hexdigest()[:12]
-    cache = path.parent / f'colors-{key}.npy'
+    layout = json.dumps([[p.x, p.half_width, y] for p, y in points])
+    cache = path.parent / f'colors-{hashlib.sha1(layout.encode()).hexdigest()[:12]}.npy'
     if cache.exists():
         return np.load(cache)
 
@@ -71,23 +139,18 @@ def sample_colors(path: Path, calibration: Calibration, progress: Callable[[floa
     total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    y = int(round(calibration.y))
-    rows = slice(max(0, y - BAND), min(height, y + BAND + 1))
 
-    columns = []
-    for point in key_points(calibration.left, calibration.right, calibration.first, calibration.last):
-        xs = np.arange(round(point.x - point.half_width), round(point.x + point.half_width) + 1)
-        columns.append(np.clip(xs, 0, width - 1))
+    columns = [np.arange(round(p.x - p.half_width), round(p.x + p.half_width) + 1) for p, _ in points]
     size = max(len(c) for c in columns)
-    index = np.array([np.resize(c, size) for c in columns])  # (keys, size)
+    xs = np.clip([np.resize(c, size) for c in columns], 0, width - 1)[:, None, :]  # (keys, 1, size)
+    ys = np.clip([np.arange(round(y) - BAND, round(y) + BAND + 1) for _, y in points], 0, height - 1)[:, :, None]
 
     samples = []
     while True:
         ok, frame = cap.read()
         if not ok:
             break
-        band = frame[rows].astype(np.float32) / 255
-        samples.append(band[:, index].mean(axis=(0, 2)))  # (rows, keys, size, 3) -> (keys, 3)
+        samples.append(frame[ys, xs].astype(np.float32).mean(axis=(1, 2)) / 255)  # (keys, 3)
         if len(samples) % 50 == 0:
             progress(min(0.99, len(samples) / total))
     cap.release()
@@ -109,20 +172,60 @@ def to_space(colors: np.ndarray, space: str) -> np.ndarray:
     return cv2.cvtColor(image, cv2.COLOR_BGR2Lab).reshape(colors.shape)  # L 0..100, a/b about -127..127
 
 
-def chroma(values: np.ndarray, space: str) -> np.ndarray:
-    a, b = (values[..., 1], values[..., 2]) if space == 'lab' else (values[..., 0], values[..., 1])
-    return np.hypot(a, b)
+def most_common(colors: np.ndarray) -> np.ndarray:
+    """Frames in which one key shows its most frequent colour (Lab, any hue)."""
+    cells, index, counts = np.unique((colors // 8).astype(int), axis=0, return_inverse=True, return_counts=True)
+    centre = np.median(colors[index.ravel() == counts.argmax()], axis=0)
+    return np.linalg.norm(colors - centre, axis=1) < 8
 
 
-def rest_colors(values: np.ndarray, space: str) -> np.ndarray:
-    """Idle colour per key: median over the least colourful 10 % of the frames.
+def black_on_black(lab: np.ndarray, rest: np.ndarray, black: np.ndarray, active: np.ndarray) -> np.ndarray:
+    """Black keys lit in black: pure black instead of the usual very dark grey.
 
-    Lit keys are colourful and idle keys are white or black, so this still works
-    for keys that are lit most of the time (e.g. a held bass note).
+    Only used if the video lights white keys in black too. Glow can't cause this, it only brightens.
     """
-    calm = np.argsort(chroma(values, space), axis=0)[: max(1, len(values) // 10)]  # (frames/10, keys)
-    picked = np.take_along_axis(values, np.repeat(calm[..., None], 3, axis=2), axis=0)
-    return np.median(picked, axis=0)  # (keys, 3)
+    lit_black = active[:, ~black] & (lab[:, ~black, 0] < 5)
+    if lit_black.any(axis=0).sum() < 3:
+        return np.zeros_like(active)
+    lightness = lab[..., 0]
+    return black & (lightness < 1.5) & (rest[:, 0] - lightness > 2)
+
+
+def rest_colors(values: np.ndarray, lab: np.ndarray, black: np.ndarray) -> np.ndarray:
+    """Idle colour per key: the most common colourless brightness, in the space of `values`.
+
+    Lit keys are usually colourful, so only colourless frames are considered; that still works for
+    keys that are lit most of the time (a held bass note). Taking the most common brightness
+    instead of the darkest ignores intros, outros and title cards where the keyboard is hidden.
+    """
+    colourful = np.hypot(lab[..., 1], lab[..., 2])  # (frames, keys)
+    calm = []
+    common = np.zeros(values.shape[1])
+    for k in range(values.shape[1]):
+        frames = colourful[:, k] < 15
+        if frames.sum() < max(5, len(values) * 0.05):
+            frames = colourful[:, k] <= np.percentile(colourful[:, k], 10)
+        calm.append(frames)
+        counts, edges = np.histogram(lab[frames, k, 0], bins=25, range=(0, 100))
+        common[k] = edges[counts.argmax()] + 2
+
+    rest = []
+    for k, frames in enumerate(calm):
+        lightness = lab[frames, k, 0]
+        typical = np.abs(lightness - common[k]) < 8
+        # some videos light keys in white: a key played that way a lot looks brighter than its
+        # neighbours, so prefer the brightness its colour group has when the key shows that too
+        group = np.median(common[black == black[k]])
+        if abs(common[k] - group) > 20:
+            like_group = np.abs(lightness - group) < 8
+            if like_group.sum() >= max(5, len(values) * 0.02):
+                typical = like_group
+            elif (usual := most_common(lab[:, k])).mean() > 0.3:
+                # a picture shining through the keyboard tints this key, so its idle colour is colourful
+                rest.append(np.median(values[usual, k], axis=0))
+                continue
+        rest.append(np.median(values[frames, k][typical], axis=0))
+    return np.array(rest)  # (keys, 3)
 
 
 def runs(active: np.ndarray) -> list[tuple[int, int]]:
@@ -150,16 +253,24 @@ def analyze(path: Path, calibration: Calibration, detection: Detection, progress
     """Lit keys -> notes. Time = frame / fps; note-on when a key turns lit, note-off when it turns idle."""
     info = video_info(path)
     fps = info['fps']
-    points = key_points(calibration.left, calibration.right, calibration.first, calibration.last)
-    colors = sample_colors(path, calibration, progress)
-    values = to_space(colors, detection.color_space)
-    distance = np.linalg.norm(values - rest_colors(values, detection.color_space)[None], axis=-1)
-    lab = to_space(colors, 'lab')
-    rest_lightness = rest_colors(lab, 'lab')[:, 0]
+    sampled = sample_points(path, calibration)
+    points = [p for p, _ in sampled]
     black = np.array([p.black for p in points])
-    # idle white keys should be light and idle black keys dark, otherwise the sample line misses the keys
-    on_keys = np.median(rest_lightness[~black]) > 60 and np.median(rest_lightness[black]) < 45
+    colors = sample_colors(path, sampled, progress)
+    values = to_space(colors, detection.color_space)
+    lab = to_space(colors, 'lab')
+    distance = np.linalg.norm(values - rest_colors(values, lab, black)[None], axis=-1)
+    rest_lab = rest_colors(lab, lab, black)
+    rest_lightness = rest_lab[:, 0]
+    # idle white keys should be clearly lighter than black keys, otherwise the sample line misses the keys
+    # (dimmed keyboards are grey, so there is no fixed brightness for "white")
+    dark = np.median(rest_lightness[black])
+    on_keys = dark < 45 and np.median(rest_lightness[~black]) - dark > 25
     active = distance > detection.threshold  # (frames, keys)
+    # no real piece lights 40 % of all keys at once: that is a title card, fade or outro
+    hidden = active.mean(axis=1) > 0.4
+    active[hidden] = False
+    active |= black_on_black(lab, rest_lab, black, active) & ~hidden[:, None]
 
     notes, raw = [], {}
     for k, point in enumerate(points):
@@ -177,7 +288,7 @@ def analyze(path: Path, calibration: Calibration, detection: Detection, progress
     return {
         **info,
         'frames': len(colors),
-        'keys': [{'pitch': p.pitch, 'x': p.x, 'y': calibration.y, 'black': p.black} for p in points],
+        'keys': [{'pitch': p.pitch, 'x': p.x, 'y': y, 'black': p.black} for p, y in sampled],
         'raw': raw,
         'notes': notes,
         'onKeys': bool(on_keys),

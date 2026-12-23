@@ -125,6 +125,11 @@ export class LibraryView {
     document.getElementById('add-group')!.addEventListener('click', () => this.createGroup())
   }
 
+  // the song's notes changed: redraw its thumbnail
+  forgetPreview(id: string) {
+    this.previews.delete(id)
+  }
+
   // group that newly imported songs go into
   get targetGroup() {
     return this.groups.some(g => g.id === this.collection) ? this.collection : undefined

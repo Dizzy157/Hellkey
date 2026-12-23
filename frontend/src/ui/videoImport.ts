@@ -67,6 +67,7 @@ export class VideoImport {
   private marker: Marker = 'left'
   private colorSpace: AnalysisSettings['colorSpace'] = 'lab'
   private debug = false
+  private waiting = false // retrying until the backend answers
   private visible = false
   private loop = 0
   private scale = 1
@@ -190,8 +191,14 @@ export class VideoImport {
       console.error(error)
       const message = error instanceof Error ? error.message : String(error)
       const unreachable = error instanceof TypeError || /HTTP 50[0234]/.test(message)
-      if (unreachable) toast(t('backendDown'))
-      this.setStatus(unreachable ? t('backendDown') : `${t('viError')}: ${message}`, null, true)
+      if (!unreachable) return this.setStatus(`${t('viError')}: ${message}`, null, true)
+      // backend not running (yet): keep trying and repeat the action once it answers
+      this.setStatus(t('backendDown'), null, true)
+      if (this.waiting) return
+      this.waiting = true
+      while (!(await fetch('/api/health').then(r => r.ok, () => false))) await sleep(2000)
+      this.waiting = false
+      await this.run(task)
     }
   }
 
@@ -322,7 +329,7 @@ export class VideoImport {
     for (let y = 0; y < info.height; y++) {
       const white = median(points.filter(p => !p.black).map(p => brightness(p.x, y)))
       const black = median(points.filter(p => p.black).map(p => brightness(p.x, y)))
-      contrast.push(white > 140 && black < 100 ? white - black : 0)
+      contrast.push(white > 100 && black < 100 ? white - black : 0)
     }
     const best = Math.max(...contrast)
     if (best < 60) return toast(t('viAutoYFailed'))
